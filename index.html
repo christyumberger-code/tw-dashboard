@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Documentation Impact — Live Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,700;0,800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --lime:#B4F424; --lime-deep:#8FC91E;
+    --black:#131C1A; --dark-gray:#302F2C; --mid-gray:#8C8C80;
+    --light-gray:#EBEBE6; --white:#FFFFFF;
+    --navy:#1B2A3A;
+    /* light mode (default) */
+    --bg:var(--light-gray); --panel:var(--white); --ink:var(--black);
+    --muted:#5c5c54; --line:#d6d6cf; --accent:var(--lime-deep);
+    --card-accent-ink:var(--black); --grid:rgba(19,28,26,.08);
+  }
+  html[data-mode="dark"]{
+    --bg:var(--black); --panel:#1a2422; --ink:var(--white);
+    --muted:#9a9a90; --line:#2c3634; --accent:var(--lime);
+    --card-accent-ink:var(--lime); --grid:rgba(255,255,255,.07);
+    --navy:#6f97c4;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:'Public Sans',system-ui,sans-serif;
+    background:var(--bg); color:var(--ink);
+    padding:24px; line-height:1.4;
+    transition:background .25s ease,color .25s ease;
+  }
+  .wrap{max-width:1100px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:8px}
+  .eyebrow{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+  h1{font-size:30px;font-weight:800;letter-spacing:-.02em;margin:2px 0 4px}
+  .sub{color:var(--muted);font-size:14px;max-width:52ch}
+  .toggle{
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    font-family:inherit;font-weight:700;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+    padding:10px 16px;cursor:pointer;border-radius:0;white-space:nowrap;
+  }
+  .toggle:hover{border-color:var(--accent)}
+  .toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .updated{font-size:12px;color:var(--muted);margin:14px 0 22px}
+  .updated b{color:var(--ink)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:26px}
+  .card{
+    background:var(--panel);border:1px solid var(--line);padding:18px 18px 20px;position:relative;
+    border-radius:0;overflow:hidden;
+  }
+  .card::before{content:"";position:absolute;top:0;left:0;width:100%;height:3px;background:var(--accent)}
+  .card .k-label{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .card .k-val{font-size:38px;font-weight:800;letter-spacing:-.02em;margin-top:6px;color:var(--card-accent-ink)}
+  .card .k-val small{font-size:18px;font-weight:700}
+  .card .k-note{font-size:12px;color:var(--muted);margin-top:4px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:720px){.grid2{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);padding:18px;border-radius:0}
+  .panel h2{font-size:15px;font-weight:700;margin-bottom:2px}
+  .panel .p-sub{font-size:12px;color:var(--muted);margin-bottom:14px}
+  .chart-box{position:relative;height:260px}
+  .foot{margin-top:24px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}
+  .status{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:7px;height:7px;background:var(--accent);border-radius:50%;display:inline-block}
+  .err{color:#c0392b;font-size:12px}
+  .loading{color:var(--muted);font-size:13px;padding:40px 0;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">Documentation Impact</div>
+      <h1>Weekly Live Dashboard</h1>
+      <p class="sub">Migration progress and the latest-week rollup, pulled live from the tracker sheet.</p>
+    </div>
+    <button class="toggle" id="modeBtn" aria-label="Toggle light and dark mode">Dark mode</button>
+  </header>
+
+  <div class="updated status"><span class="dot"></span><span id="stamp">Loading data…</span></div>
+
+  <div class="cards" id="cards">
+    <div class="loading">Fetching latest week…</div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>Migration progress</h2>
+      <div class="p-sub">Cumulative migrated / rewritten / retired</div>
+      <div class="chart-box"><canvas id="migChart"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Coverage at launch</h2>
+      <div class="p-sub">Features shipped with docs ready, week over week</div>
+      <div class="chart-box"><canvas id="covChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span id="footNote">Source: Documentation Impact — Weekly Tracker. Live via published CSV.</span>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   CONFIG — paste your two published-CSV URLs here.
+   File → Share → Publish to web → choose the tab → CSV.
+   ============================================================ */
+const MIGRATION_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSMjPBzZxHmJ43GaH4lSFact4KWRovOTOtJ_Vf2_FYI6fOjA8JrA51eV_9PT_baL0DyRO21cf9Sg-yC/pub?gid=2041118665&single=true&output=csv";
+const TRENDS_CSV    = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSMjPBzZxHmJ43GaH4lSFact4KWRovOTOtJ_Vf2_FYI6fOjA8JrA51eV_9PT_baL0DyRO21cf9Sg-yC/pub?gid=949348227&single=true&output=csv";
+
+/* ---- tiny CSV parser (handles quoted commas) ---- */
+function parseCSV(text){
+  const rows=[]; let row=[],cur="",q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){
+      if(c==='"'){ if(text[i+1]==='"'){cur+='"';i++;} else q=false; }
+      else cur+=c;
+    }else{
+      if(c==='"')q=true;
+      else if(c===','){row.push(cur);cur="";}
+      else if(c==='\n'){row.push(cur);rows.push(row);row=[];cur="";}
+      else if(c==='\r'){}
+      else cur+=c;
+    }
+  }
+  if(cur.length||row.length){row.push(cur);rows.push(row);}
+  return rows;
+}
+const num=v=>{const n=parseFloat(String(v).replace(/[^0-9.\-]/g,""));return isNaN(n)?null:n;};
+const isDate=v=>/\d{4}-\d{2}-\d{2}/.test(v)||/^\d{1,2}\/\d{1,2}/.test(v);
+
+/* ---- find the Migration data rows (skip title/desc/blank) ---- */
+function extractMigration(rows){
+  let head=-1;
+  for(let i=0;i<rows.length;i++){
+    if(rows[i].some(c=>/week ending/i.test(c))){head=i;break;}
+  }
+  if(head<0)return{cols:[],data:[]};
+  const cols=rows[head].map(c=>c.trim());
+  const data=[];
+  for(let i=head+1;i<rows.length;i++){
+    const r=rows[i]; const wk=(r[0]||"").trim();
+    if(!wk||/^e\.g\./i.test(wk))continue;   // skip the sample row
+    if(!isDate(wk))continue;
+    data.push(r);
+  }
+  return{cols,data};
+}
+/* ---- Trends is Metric / Latest value / Source tab ---- */
+function extractTrends(rows){
+  const map={};
+  rows.forEach(r=>{
+    const key=(r[0]||"").trim(); const val=(r[1]||"").trim();
+    if(key&&val&&val!=="—"&&val!=="Latest value")map[key]=val;
+  });
+  return map;
+}
+
+function fmtDate(s){const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString(undefined,{month:'short',day:'numeric'});}
+
+async function load(){
+  try{
+    if(MIGRATION_CSV.startsWith("PASTE")){
+      renderDemo(); return;
+    }
+    const [mRes,tRes]=await Promise.all([fetch(MIGRATION_CSV),fetch(TRENDS_CSV)]);
+    const mig=extractMigration(parseCSV(await mRes.text()));
+    const trends=extractTrends(parseCSV(await tRes.text()));
+    render(mig,trends);
+  }catch(e){
+    document.getElementById('cards').innerHTML=
+      '<div class="err">Couldn\'t load the sheet. Check that both tabs are published to web as CSV and the URLs are pasted in the config.</div>';
+    document.getElementById('stamp').textContent="Data unavailable";
+    console.error(e);
+  }
+}
+
+function buildCards(trends,latestWk){
+  const wanted=[
+    ["Migration — coverage at launch","Coverage at launch","SLA metric you own"],
+    ["Migration — retired (cum.)","Retired to date",""],
+    ["Fin deflection rate (legacy)","Legacy deflection","managed decline"],
+    ["Release notes — total this wk","Release notes / wk",""],
+    ["Pendo engagement rate","Pendo engagement",""],
+    ["Cross-functional docs this wk","Cross-fn docs / wk",""]
+  ];
+  const cards=wanted.filter(([k])=>trends[k]!=null).map(([k,label,note])=>{
+    let v=trends[k];
+    return `<div class="card"><div class="k-label">${label}</div>
+      <div class="k-val">${v}</div>
+      <div class="k-note">${note||("as of "+fmtDate(latestWk))}</div></div>`;
+  });
+  return cards.join("")||'<div class="k-note">No rollup values yet — fill in a week in the tracker.</div>';
+}
+
+function render(mig,trends){
+  const {cols,data}=mig;
+  const ci=name=>cols.findIndex(c=>c.toLowerCase().includes(name));
+  const labels=data.map(r=>fmtDate(r[0]));
+  const latestWk=data.length?data[data.length-1][0]:"—";
+  const migrated=data.map(r=>num(r[ci("migrated")]));
+  const rewritten=data.map(r=>num(r[ci("rewritten")]));
+  const retired=data.map(r=>num(r[ci("retired")]));
+  const shipped=data.map(r=>num(r[ci("shipped")]));
+  const withDocs=data.map(r=>num(r[ci("docs at launch")]));
+
+  document.getElementById('cards').innerHTML=buildCards(trends,latestWk);
+  document.getElementById('stamp').innerHTML=
+    data.length?`Latest week: <b>${fmtDate(latestWk)}</b> · ${data.length} week(s) tracked`
+               :`No data rows yet — add a week to the Migration tab`;
+
+  drawCharts(labels,{migrated,rewritten,retired,shipped,withDocs});
+}
+
+let charts=[]; let _lastChartData=null;
+function drawCharts(labels,d){
+  _lastChartData={labels,d};
+  if(typeof Chart==='undefined'){
+    document.querySelectorAll('.chart-box').forEach(b=>{
+      b.innerHTML='<div class="loading">Chart library didn\'t load — check network / CDN access.</div>';
+    });
+    return;
+  }
+  charts.forEach(c=>c.destroy());charts=[];
+  const css=getComputedStyle(document.documentElement);
+  const ink=css.getPropertyValue('--ink').trim();
+  const muted=css.getPropertyValue('--muted').trim();
+  const lime=css.getPropertyValue('--accent').trim();
+  const grid=css.getPropertyValue('--grid').trim();
+  const navy=css.getPropertyValue('--navy').trim()||'#1B2A3A';
+  Chart.defaults.font.family="'Public Sans',sans-serif";
+  Chart.defaults.color=muted;
+  const baseOpts=g=>({
+    responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{labels:{boxWidth:10,boxHeight:10,font:{size:11,weight:'700'}}}},
+    scales:{x:{grid:{display:false},ticks:{color:muted}},
+            y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
+  });
+  charts.push(new Chart(document.getElementById('migChart'),{
+    type:'line',
+    data:{labels,datasets:[
+      {label:'Migrated',data:d.migrated,borderColor:lime,backgroundColor:lime,tension:.25,borderWidth:2.5,pointRadius:3},
+      {label:'Rewritten',data:d.rewritten,borderColor:navy,backgroundColor:navy,tension:.25,borderWidth:2,pointRadius:2},
+      {label:'Retired',data:d.retired,borderColor:muted,backgroundColor:muted,borderDash:[5,4],tension:.25,borderWidth:2,pointRadius:2}
+    ]},options:baseOpts()
+  }));
+  charts.push(new Chart(document.getElementById('covChart'),{
+    type:'bar',
+    data:{labels,datasets:[
+      {label:'Features shipped',data:d.shipped,backgroundColor:'rgba(140,140,128,.35)',borderWidth:0},
+      {label:'With docs at launch',data:d.withDocs,backgroundColor:lime,borderWidth:0}
+    ]},options:baseOpts()
+  }));
+}
+
+/* ---- demo data so the file looks alive before URLs are pasted ---- */
+function renderDemo(){
+  const labels=['Aug 1','Aug 8','Aug 15','Aug 22'];
+  document.getElementById('cards').innerHTML=buildCards({
+    "Migration — coverage at launch":"100%",
+    "Migration — retired (cum.)":"120",
+    "Fin deflection rate (legacy)":"59.9%",
+    "Release notes — total this wk":"6",
+    "Pendo engagement rate":"75%",
+    "Cross-functional docs this wk":"2"
+  },'2026-08-22');
+  document.getElementById('stamp').innerHTML='<b>Demo data</b> — paste your published-CSV URLs to go live';
+  document.getElementById('footNote').textContent="Showing sample data. Publish the Migration and Trends tabs to web as CSV, then paste the URLs into the config block.";
+  drawCharts(labels,{
+    migrated:[42,48,54,60],rewritten:[28,33,38,42],retired:[90,102,111,120],
+    shipped:[4,3,5,5],withDocs:[3,3,4,5]
+  });
+}
+
+/* ---- mode toggle ---- */
+const root=document.documentElement,btn=document.getElementById('modeBtn');
+function setMode(m){
+  root.setAttribute('data-mode',m);
+  btn.textContent=m==='dark'?'Light mode':'Dark mode';
+  // redraw charts so grid + label colors follow the active theme
+  if(_lastChartData)drawCharts(_lastChartData.labels,_lastChartData.d);
+}
+btn.addEventListener('click',()=>setMode(root.getAttribute('data-mode')==='dark'?'light':'dark'));
+
+window.addEventListener('load',load);
+</script>
+</body>
+</html>
