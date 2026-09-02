@@ -62,6 +62,9 @@
   .panel h2{font-size:15px;font-weight:700;margin-bottom:2px}
   .panel .p-sub{font-size:12px;color:var(--muted);margin-bottom:14px}
   .chart-box{position:relative;height:260px}
+  .chart-box.tall{height:320px}
+  .headline{margin-bottom:16px}
+  .headline h2{font-size:17px}
   .foot{margin-top:24px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}
   .status{display:inline-flex;align-items:center;gap:6px}
   .dot{width:7px;height:7px;background:var(--accent);border-radius:50%;display:inline-block}
@@ -74,8 +77,8 @@
   <header>
     <div>
       <div class="eyebrow">Documentation Impact</div>
-      <h1>Weekly Live Dashboard</h1>
-      <p class="sub">Migration progress and the latest-week rollup, pulled live from the tracker sheet.</p>
+      <h1>Monthly Live Dashboard</h1>
+      <p class="sub">Help center usage and content growth, pulled live from the monthly tracker sheet.</p>
     </div>
     <button class="toggle" id="modeBtn" aria-label="Toggle light and dark mode">Dark mode</button>
   </header>
@@ -83,24 +86,30 @@
   <div class="updated status"><span class="dot"></span><span id="stamp">Loading data…</span></div>
 
   <div class="cards" id="cards">
-    <div class="loading">Fetching latest week…</div>
+    <div class="loading">Fetching latest month…</div>
+  </div>
+
+  <div class="panel headline">
+    <h2>Article views</h2>
+    <div class="p-sub">Monthly views of help center content — the usage that migration is for</div>
+    <div class="chart-box tall"><canvas id="viewsChart"></canvas></div>
   </div>
 
   <div class="grid2">
     <div class="panel">
-      <h2>Migration progress</h2>
-      <div class="p-sub">Cumulative migrated / rewritten / retired</div>
+      <h2>Help center size vs. legacy migrated</h2>
+      <div class="p-sub">Total live articles vs. legacy articles fully absorbed</div>
       <div class="chart-box"><canvas id="migChart"></canvas></div>
     </div>
     <div class="panel">
       <h2>Coverage at launch</h2>
-      <div class="p-sub">Features shipped with docs ready, week over week</div>
+      <div class="p-sub">Features shipped with docs ready, month over month</div>
       <div class="chart-box"><canvas id="covChart"></canvas></div>
     </div>
   </div>
 
   <div class="foot">
-    <span id="footNote">Source: Documentation Impact — Weekly Tracker. Live via published CSV.</span>
+    <span id="footNote">Source: Documentation Impact — Monthly Tracker. Live via published CSV.</span>
   </div>
 </div>
 
@@ -109,8 +118,8 @@
    CONFIG — paste your two published-CSV URLs here.
    File → Share → Publish to web → choose the tab → CSV.
    ============================================================ */
-const MIGRATION_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSMjPBzZxHmJ43GaH4lSFact4KWRovOTOtJ_Vf2_FYI6fOjA8JrA51eV_9PT_baL0DyRO21cf9Sg-yC/pub?gid=2041118665&single=true&output=csv";
-const TRENDS_CSV    = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSMjPBzZxHmJ43GaH4lSFact4KWRovOTOtJ_Vf2_FYI6fOjA8JrA51eV_9PT_baL0DyRO21cf9Sg-yC/pub?gid=949348227&single=true&output=csv";
+const MIGRATION_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQDS-AcYkkH0ph5iDKnuEgBybDXaQP7E67FY27dZD8GR1RlN_v8NvYlz99gZmrneJ9d4gqZH-JPTlng/pub?gid=2085448171&single=true&output=csv";
+const TRENDS_CSV    = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQDS-AcYkkH0ph5iDKnuEgBybDXaQP7E67FY27dZD8GR1RlN_v8NvYlz99gZmrneJ9d4gqZH-JPTlng/pub?gid=1621316984&single=true&output=csv";
 
 /* ---- tiny CSV parser (handles quoted commas) ---- */
 function parseCSV(text){
@@ -132,13 +141,13 @@ function parseCSV(text){
   return rows;
 }
 const num=v=>{const n=parseFloat(String(v).replace(/[^0-9.\-]/g,""));return isNaN(n)?null:n;};
-const isDate=v=>/\d{4}-\d{2}-\d{2}/.test(v)||/^\d{1,2}\/\d{1,2}/.test(v);
+const isDate=v=>/^\d{4}-\d{2}(-\d{2})?$/.test(String(v).trim())||/^\d{1,2}\/\d{1,2}/.test(v);
 
 /* ---- find the Migration data rows (skip title/desc/blank) ---- */
 function extractMigration(rows){
   let head=-1;
   for(let i=0;i<rows.length;i++){
-    if(rows[i].some(c=>/week ending/i.test(c))){head=i;break;}
+    if(rows[i].some(c=>/^month$/i.test(c.trim())||/week ending/i.test(c))){head=i;break;}
   }
   if(head<0)return{cols:[],data:[]};
   const cols=rows[head].map(c=>c.trim());
@@ -161,7 +170,12 @@ function extractTrends(rows){
   return map;
 }
 
-function fmtDate(s){const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString(undefined,{month:'short',day:'numeric'});}
+function fmtDate(s){
+  s=String(s).trim();
+  const m=s.match(/^(\d{4})-(\d{2})$/);   // YYYY-MM monthly format
+  if(m){const mo=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1];return mo?mo+" '"+m[1].slice(2):s;}
+  const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+}
 
 async function load(){
   try{
@@ -183,11 +197,13 @@ async function load(){
 function buildCards(trends,latestWk){
   const wanted=[
     ["Migration — coverage at launch","Coverage at launch","SLA metric you own"],
-    ["Migration — retired (cum.)","Retired to date",""],
+    ["Article views this month","Article views / mo","migrated-content usage"],
+    ["Total articles (new HC)","Total articles","live in new help center"],
+    ["Fully migrated from legacy","Fully migrated","legacy fully absorbed"],
     ["Fin deflection rate (legacy)","Legacy deflection","managed decline"],
-    ["Release notes — total this wk","Release notes / wk",""],
+    ["Release notes — total this mo","Release notes / mo",""],
     ["Pendo engagement rate","Pendo engagement",""],
-    ["Cross-functional docs this wk","Cross-fn docs / wk",""]
+    ["Cross-functional docs this mo","Cross-fn docs / mo",""]
   ];
   const cards=wanted.filter(([k])=>trends[k]!=null).map(([k,label,note])=>{
     let v=trends[k];
@@ -195,7 +211,7 @@ function buildCards(trends,latestWk){
       <div class="k-val">${v}</div>
       <div class="k-note">${note||("as of "+fmtDate(latestWk))}</div></div>`;
   });
-  return cards.join("")||'<div class="k-note">No rollup values yet — fill in a week in the tracker.</div>';
+  return cards.join("")||'<div class="k-note">No rollup values yet — fill in a month in the tracker.</div>';
 }
 
 function render(mig,trends){
@@ -204,17 +220,17 @@ function render(mig,trends){
   const labels=data.map(r=>fmtDate(r[0]));
   const latestWk=data.length?data[data.length-1][0]:"—";
   const migrated=data.map(r=>num(r[ci("migrated")]));
-  const rewritten=data.map(r=>num(r[ci("rewritten")]));
-  const retired=data.map(r=>num(r[ci("retired")]));
+  const totalArticles=data.map(r=>num(r[ci("total articles")]));
+  const articleViews=data.map(r=>num(r[ci("article views")]));
   const shipped=data.map(r=>num(r[ci("shipped")]));
   const withDocs=data.map(r=>num(r[ci("docs at launch")]));
 
   document.getElementById('cards').innerHTML=buildCards(trends,latestWk);
   document.getElementById('stamp').innerHTML=
-    data.length?`Latest week: <b>${fmtDate(latestWk)}</b> · ${data.length} week(s) tracked`
-               :`No data rows yet — add a week to the Migration tab`;
+    data.length?`Latest month: <b>${fmtDate(latestWk)}</b> · ${data.length} month(s) tracked`
+               :`No data rows yet — add a month to the Migration tab`;
 
-  drawCharts(labels,{migrated,rewritten,retired,shipped,withDocs});
+  drawCharts(labels,{migrated,totalArticles,articleViews,shipped,withDocs});
 }
 
 let charts=[]; let _lastChartData=null;
@@ -233,6 +249,8 @@ function drawCharts(labels,d){
   const lime=css.getPropertyValue('--accent').trim();
   const grid=css.getPropertyValue('--grid').trim();
   const navy=css.getPropertyValue('--navy').trim()||'#1B2A3A';
+  const mode=document.documentElement.getAttribute('data-mode');
+  const limeFill=mode==='dark'?'rgba(180,244,36,.18)':'rgba(143,201,30,.20)';
   Chart.defaults.font.family="'Public Sans',sans-serif";
   Chart.defaults.color=muted;
   const baseOpts=g=>({
@@ -241,14 +259,33 @@ function drawCharts(labels,d){
     scales:{x:{grid:{display:false},ticks:{color:muted}},
             y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
   });
-  charts.push(new Chart(document.getElementById('migChart'),{
+
+  // HEADLINE — Article views per month, filled lime area
+  charts.push(new Chart(document.getElementById('viewsChart'),{
     type:'line',
     data:{labels,datasets:[
-      {label:'Migrated',data:d.migrated,borderColor:lime,backgroundColor:lime,tension:.25,borderWidth:2.5,pointRadius:3},
-      {label:'Rewritten',data:d.rewritten,borderColor:navy,backgroundColor:navy,tension:.25,borderWidth:2,pointRadius:2},
-      {label:'Retired',data:d.retired,borderColor:muted,backgroundColor:muted,borderDash:[5,4],tension:.25,borderWidth:2,pointRadius:2}
+      {label:'Article views / mo',data:d.articleViews,
+       borderColor:lime,backgroundColor:limeFill,fill:true,
+       tension:.3,borderWidth:3,pointRadius:4,pointBackgroundColor:lime}
+    ]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{x:{grid:{display:false},ticks:{color:muted}},
+              y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
+    }
+  }));
+
+  // Total live articles vs. fully migrated from legacy
+  charts.push(new Chart(document.getElementById('migChart'),{
+    type:'bar',
+    data:{labels,datasets:[
+      {label:'Total articles (new HC)',data:d.totalArticles,backgroundColor:navy,borderWidth:0},
+      {label:'Fully migrated from legacy',data:d.migrated,backgroundColor:lime,borderWidth:0}
     ]},options:baseOpts()
   }));
+
+  // Coverage at launch
   charts.push(new Chart(document.getElementById('covChart'),{
     type:'bar',
     data:{labels,datasets:[
@@ -260,19 +297,21 @@ function drawCharts(labels,d){
 
 /* ---- demo data so the file looks alive before URLs are pasted ---- */
 function renderDemo(){
-  const labels=['Aug 1','Aug 8','Aug 15','Aug 22'];
+  const labels=['May','Jun','Jul','Aug'];
   document.getElementById('cards').innerHTML=buildCards({
+    "Article views this month":"834",
+    "Total articles (new HC)":"31",
+    "Fully migrated from legacy":"7",
     "Migration — coverage at launch":"100%",
-    "Migration — retired (cum.)":"120",
-    "Fin deflection rate (legacy)":"59.9%",
-    "Release notes — total this wk":"6",
-    "Pendo engagement rate":"75%",
-    "Cross-functional docs this wk":"2"
-  },'2026-08-22');
+    "Fin deflection rate (legacy)":"60.1%",
+    "Release notes — total this mo":"8",
+    "Pendo engagement rate":"39.1%",
+    "Cross-functional docs this mo":"5"
+  },'2026-08');
   document.getElementById('stamp').innerHTML='<b>Demo data</b> — paste your published-CSV URLs to go live';
   document.getElementById('footNote').textContent="Showing sample data. Publish the Migration and Trends tabs to web as CSV, then paste the URLs into the config block.";
   drawCharts(labels,{
-    migrated:[42,48,54,60],rewritten:[28,33,38,42],retired:[90,102,111,120],
+    migrated:[3,5,6,7],totalArticles:[12,20,26,31],articleViews:[210,540,690,834],
     shipped:[4,3,5,5],withDocs:[3,3,4,5]
   });
 }
