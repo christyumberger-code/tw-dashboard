@@ -182,13 +182,17 @@ async function load(){
     if(MIGRATION_CSV.startsWith("PASTE")){
       renderDemo(); return;
     }
-    const [mRes,tRes]=await Promise.all([fetch(MIGRATION_CSV),fetch(TRENDS_CSV)]);
+    const opt={redirect:'follow',cache:'no-store'};
+    const [mRes,tRes]=await Promise.all([fetch(MIGRATION_CSV,opt),fetch(TRENDS_CSV,opt)]);
+    if(!mRes.ok)throw new Error("Migration CSV HTTP "+mRes.status);
+    if(!tRes.ok)throw new Error("Trends CSV HTTP "+tRes.status);
     const mig=extractMigration(parseCSV(await mRes.text()));
     const trends=extractTrends(parseCSV(await tRes.text()));
     render(mig,trends);
   }catch(e){
     document.getElementById('cards').innerHTML=
-      '<div class="err">Couldn\'t load the sheet. Check that both tabs are published to web as CSV and the URLs are pasted in the config.</div>';
+      '<div class="err">Couldn\'t load the sheet.<br>Error: '+(e&&e.message?e.message:e)+
+      '<br><br>If this says "Failed to fetch," the published CSV is either still propagating (wait a few minutes) or blocked by the embedding. Open the GitHub Pages URL directly to compare.</div>';
     document.getElementById('stamp').textContent="Data unavailable";
     console.error(e);
   }
