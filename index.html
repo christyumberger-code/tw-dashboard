@@ -115,11 +115,25 @@
 
 <script>
 /* ============================================================
-   CONFIG — paste your two published-CSV URLs here.
-   File → Share → Publish to web → choose the tab → CSV.
+   CONFIG
+   Two ways in, tried in order per tab:
+   1. Published CSV  — File → Share → Publish to web → Entire document
+   2. gviz fallback  — needs Share → Anyone with the link → Viewer
+   The gid values must match the tab's gid in the sheet URL.
    ============================================================ */
-const MIGRATION_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQDS-AcYkkH0ph5iDKnuEgBybDXaQP7E67FY27dZD8GR1RlN_v8NvYlz99gZmrneJ9d4gqZH-JPTlng/pub?gid=2085448171&single=true&output=csv";
-const TRENDS_CSV    = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQDS-AcYkkH0ph5iDKnuEgBybDXaQP7E67FY27dZD8GR1RlN_v8NvYlz99gZmrneJ9d4gqZH-JPTlng/pub?gid=1621316984&single=true&output=csv";
+const SHEET_ID = "1q1NaTRQqzWw33Kgnw6R9f-UpZnj5q0YKhRCGH_n4YXU";
+const PUB_KEY  = "2PACX-1vQDS-AcYkkH0ph5iDKnuEgBybDXaQP7E67FY27dZD8GR1RlN_v8NvYlz99gZmrneJ9d4gqZH-JPTlng";
+
+const MIGRATION_GID  = "2085448171";   // verified working
+const TRENDS_GID     = "1621316984";   // <-- CHECK THIS against the Trends tab URL
+const MIGRATION_TAB  = "5. Migration";
+const TRENDS_TAB     = "6. Trends";
+
+const pub  = gid  => `https://docs.google.com/spreadsheets/d/e/${PUB_KEY}/pub?gid=${gid}&single=true&output=csv`;
+const gviz = name => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(name)}`;
+
+const MIGRATION_SOURCES = [pub(MIGRATION_GID), gviz(MIGRATION_TAB)];
+const TRENDS_SOURCES    = [pub(TRENDS_GID),    gviz(TRENDS_TAB)];
 
 /* ---- tiny CSV parser (handles quoted commas) ---- */
 function parseCSV(text){
@@ -177,25 +191,51 @@ function fmtDate(s){
   const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString(undefined,{month:'short',day:'numeric'});
 }
 
-async function load(){
-  try{
-    if(MIGRATION_CSV.startsWith("PASTE")){
-      renderDemo(); return;
+/* Try each source for a tab in order; return parsed rows from the first that works. */
+async function fetchCsv(urls,label){
+  let last=null;
+  for(const u of urls){
+    try{
+      const r=await fetch(u,{redirect:'follow',cache:'no-store'});
+      if(!r.ok){last=new Error(label+" tab: HTTP "+r.status+" — not published, or wrong gid");continue;}
+      const text=await r.text();
+      if(/^\s*</.test(text)){last=new Error(label+" tab: got an HTML page, not CSV — check sharing");continue;}
+      return parseCSV(text);
+    }catch(e){
+      last=new Error(label+" tab: request blocked ("+(e&&e.message?e.message:e)+")");
     }
-    const opt={redirect:'follow',cache:'no-store'};
-    const [mRes,tRes]=await Promise.all([fetch(MIGRATION_CSV,opt),fetch(TRENDS_CSV,opt)]);
-    if(!mRes.ok)throw new Error("Migration CSV HTTP "+mRes.status);
-    if(!tRes.ok)throw new Error("Trends CSV HTTP "+tRes.status);
-    const mig=extractMigration(parseCSV(await mRes.text()));
-    const trends=extractTrends(parseCSV(await tRes.text()));
-    render(mig,trends);
-  }catch(e){
-    document.getElementById('cards').innerHTML=
-      '<div class="err">Couldn\'t load the sheet.<br>Error: '+(e&&e.message?e.message:e)+
-      '<br><br>If this says "Failed to fetch," the published CSV is either still propagating (wait a few minutes) or blocked by the embedding. Open the GitHub Pages URL directly to compare.</div>';
-    document.getElementById('stamp').textContent="Data unavailable";
-    console.error(e);
   }
+  throw last||new Error(label+" tab: no working source");
+}
+
+function showError(msgs){
+  document.getElementById('cards').innerHTML=
+    '<div class="err">Couldn\'t load the sheet.<br>'+msgs.join('<br>')+
+    '<br><br><b>Fix:</b> in the tracker, File → Share → Publish to web, set the dropdown to '+
+    '<b>Entire document</b> (not a single tab) and publish. Then open each tab and confirm '+
+    'its <code>gid=</code> in the address bar matches the config block in this file.</div>';
+  document.getElementById('stamp').textContent="Data unavailable";
+}
+function showWarn(msgs){
+  document.getElementById('footNote').innerHTML=
+    'Source: Documentation Impact — Monthly Tracker. <span class="err">Partial load — '+msgs.join('; ')+'</span>';
+}
+
+async function load(){
+  const [m,t]=await Promise.allSettled([
+    fetchCsv(MIGRATION_SOURCES,"Migration"),
+    fetchCsv(TRENDS_SOURCES,"Trends")
+  ]);
+  const problems=[];
+  if(m.status==='rejected'){problems.push(m.reason.message);console.error(m.reason);}
+  if(t.status==='rejected'){problems.push(t.reason.message);console.error(t.reason);}
+
+  if(m.status==='rejected'&&t.status==='rejected'){showError(problems);return;}
+
+  const mig    = m.status==='fulfilled'?extractMigration(m.value):{cols:[],data:[]};
+  const trends = t.status==='fulfilled'?extractTrends(t.value):{};
+  render(mig,trends);
+  if(problems.length)showWarn(problems);
 }
 
 function buildCards(trends,latestWk){
