@@ -89,22 +89,26 @@
     <div class="loading">Fetching latest month…</div>
   </div>
 
-  <div class="panel headline">
-    <h2>Article views</h2>
-    <div class="p-sub">Monthly views of help center content — the usage that migration is for</div>
-    <div class="chart-box tall"><canvas id="viewsChart"></canvas></div>
-  </div>
-
   <div class="grid2">
     <div class="panel">
-      <h2>Help center size vs. legacy migrated</h2>
-      <div class="p-sub">Total live articles vs. legacy articles fully absorbed</div>
-      <div class="chart-box"><canvas id="migChart"></canvas></div>
+      <h2>Article views</h2>
+      <div class="p-sub">Monthly views of help center content — the usage that migration is for</div>
+      <div class="chart-box"><canvas id="viewsChart"></canvas></div>
     </div>
     <div class="panel">
       <h2>Coverage at launch</h2>
       <div class="p-sub">Features shipped with docs ready, month over month</div>
       <div class="chart-box"><canvas id="covChart"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>New help center size</h2>
+      <div class="p-sub">Total articles live in the new help center</div>
+      <div class="chart-box"><canvas id="sizeChart"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Legacy migrated</h2>
+      <div class="p-sub">Legacy articles fully absorbed into the new help center</div>
+      <div class="chart-box"><canvas id="migChart"></canvas></div>
     </div>
   </div>
 
@@ -304,29 +308,37 @@ function drawCharts(labels,d){
             y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
   });
 
-  // HEADLINE — Article views per month, filled lime area
+  // shared options for the single-series line charts
+  const lineOpts={
+    responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{display:false}},
+    scales:{x:{grid:{display:false},ticks:{color:muted}},
+            y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
+  };
+  const lineSet=(label,data,color,fill)=>({
+    label,data,borderColor:color,backgroundColor:fill||'transparent',fill:!!fill,
+    tension:.3,borderWidth:3,pointRadius:4,pointBackgroundColor:color
+  });
+
+  // Article views per month — filled lime area
   charts.push(new Chart(document.getElementById('viewsChart'),{
     type:'line',
-    data:{labels,datasets:[
-      {label:'Article views / mo',data:d.articleViews,
-       borderColor:lime,backgroundColor:limeFill,fill:true,
-       tension:.3,borderWidth:3,pointRadius:4,pointBackgroundColor:lime}
-    ]},
-    options:{
-      responsive:true,maintainAspectRatio:false,
-      plugins:{legend:{display:false}},
-      scales:{x:{grid:{display:false},ticks:{color:muted}},
-              y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
-    }
+    data:{labels,datasets:[lineSet('Article views / mo',d.articleViews,lime,limeFill)]},
+    options:lineOpts
   }));
 
-  // Total live articles vs. fully migrated from legacy
+  // New help center size — total articles live
+  charts.push(new Chart(document.getElementById('sizeChart'),{
+    type:'line',
+    data:{labels,datasets:[lineSet('Total articles (new HC)',d.totalArticles,navy)]},
+    options:lineOpts
+  }));
+
+  // Legacy migrated — legacy articles fully absorbed
   charts.push(new Chart(document.getElementById('migChart'),{
-    type:'bar',
-    data:{labels,datasets:[
-      {label:'Total articles (new HC)',data:d.totalArticles,backgroundColor:navy,borderWidth:0},
-      {label:'Fully migrated from legacy',data:d.migrated,backgroundColor:lime,borderWidth:0}
-    ]},options:baseOpts()
+    type:'line',
+    data:{labels,datasets:[lineSet('Fully migrated from legacy',d.migrated,lime)]},
+    options:lineOpts
   }));
 
   // Coverage at launch
