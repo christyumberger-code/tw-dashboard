@@ -89,26 +89,22 @@
     <div class="loading">Fetching latest month…</div>
   </div>
 
+  <div class="panel headline">
+    <h2>Article views</h2>
+    <div class="p-sub">Monthly views of help center content — the usage that migration is for</div>
+    <div class="chart-box tall"><canvas id="viewsChart"></canvas></div>
+  </div>
+
   <div class="grid2">
     <div class="panel">
-      <h2>Article views</h2>
-      <div class="p-sub">Monthly views of help center content — the usage that migration is for</div>
-      <div class="chart-box"><canvas id="viewsChart"></canvas></div>
+      <h2>Help center size vs. legacy migrated</h2>
+      <div class="p-sub">Total live articles vs. legacy articles fully absorbed</div>
+      <div class="chart-box"><canvas id="migChart"></canvas></div>
     </div>
     <div class="panel">
       <h2>Coverage at launch</h2>
       <div class="p-sub">Features shipped with docs ready, month over month</div>
       <div class="chart-box"><canvas id="covChart"></canvas></div>
-    </div>
-    <div class="panel">
-      <h2>New help center size</h2>
-      <div class="p-sub">Total articles live in the new help center</div>
-      <div class="chart-box"><canvas id="sizeChart"></canvas></div>
-    </div>
-    <div class="panel">
-      <h2>Legacy migrated</h2>
-      <div class="p-sub">Legacy articles fully absorbed into the new help center</div>
-      <div class="chart-box"><canvas id="migChart"></canvas></div>
     </div>
   </div>
 
@@ -119,25 +115,11 @@
 
 <script>
 /* ============================================================
-   CONFIG
-   Two ways in, tried in order per tab:
-   1. Published CSV  — File → Share → Publish to web → Entire document
-   2. gviz fallback  — needs Share → Anyone with the link → Viewer
-   The gid values must match the tab's gid in the sheet URL.
+   CONFIG — paste your two published-CSV URLs here.
+   File → Share → Publish to web → choose the tab → CSV.
    ============================================================ */
-const SHEET_ID = "1q1NaTRQqzWw33Kgnw6R9f-UpZnj5q0YKhRCGH_n4YXU";
-const PUB_KEY  = "2PACX-1vQDS-AcYkkH0ph5iDKnuEgBybDXaQP7E67FY27dZD8GR1RlN_v8NvYlz99gZmrneJ9d4gqZH-JPTlng";
-
-const MIGRATION_GID  = "2085448171";   // verified working
-const TRENDS_GID     = "1621316984";   // <-- CHECK THIS against the Trends tab URL
-const MIGRATION_TAB  = "5. Migration";
-const TRENDS_TAB     = "6. Trends";
-
-const pub  = gid  => `https://docs.google.com/spreadsheets/d/e/${PUB_KEY}/pub?gid=${gid}&single=true&output=csv`;
-const gviz = name => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(name)}`;
-
-const MIGRATION_SOURCES = [pub(MIGRATION_GID), gviz(MIGRATION_TAB)];
-const TRENDS_SOURCES    = [pub(TRENDS_GID),    gviz(TRENDS_TAB)];
+const MIGRATION_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQDS-AcYkkH0ph5iDKnuEgBybDXaQP7E67FY27dZD8GR1RlN_v8NvYlz99gZmrneJ9d4gqZH-JPTlng/pub?gid=2085448171&single=true&output=csv";
+const TRENDS_CSV    = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQDS-AcYkkH0ph5iDKnuEgBybDXaQP7E67FY27dZD8GR1RlN_v8NvYlz99gZmrneJ9d4gqZH-JPTlng/pub?gid=1621316984&single=true&output=csv";
 
 /* ---- tiny CSV parser (handles quoted commas) ---- */
 function parseCSV(text){
@@ -195,51 +177,25 @@ function fmtDate(s){
   const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString(undefined,{month:'short',day:'numeric'});
 }
 
-/* Try each source for a tab in order; return parsed rows from the first that works. */
-async function fetchCsv(urls,label){
-  let last=null;
-  for(const u of urls){
-    try{
-      const r=await fetch(u,{redirect:'follow',cache:'no-store'});
-      if(!r.ok){last=new Error(label+" tab: HTTP "+r.status+" — not published, or wrong gid");continue;}
-      const text=await r.text();
-      if(/^\s*</.test(text)){last=new Error(label+" tab: got an HTML page, not CSV — check sharing");continue;}
-      return parseCSV(text);
-    }catch(e){
-      last=new Error(label+" tab: request blocked ("+(e&&e.message?e.message:e)+")");
-    }
-  }
-  throw last||new Error(label+" tab: no working source");
-}
-
-function showError(msgs){
-  document.getElementById('cards').innerHTML=
-    '<div class="err">Couldn\'t load the sheet.<br>'+msgs.join('<br>')+
-    '<br><br><b>Fix:</b> in the tracker, File → Share → Publish to web, set the dropdown to '+
-    '<b>Entire document</b> (not a single tab) and publish. Then open each tab and confirm '+
-    'its <code>gid=</code> in the address bar matches the config block in this file.</div>';
-  document.getElementById('stamp').textContent="Data unavailable";
-}
-function showWarn(msgs){
-  document.getElementById('footNote').innerHTML=
-    'Source: Documentation Impact — Monthly Tracker. <span class="err">Partial load — '+msgs.join('; ')+'</span>';
-}
-
 async function load(){
-  const [m,t]=await Promise.allSettled([
-    fetchCsv(MIGRATION_SOURCES,"Migration"),
-    fetchCsv(TRENDS_SOURCES,"Trends")
-  ]);
-  const problems=[];
-  if(m.status==='rejected'){problems.push(m.reason.message);console.error(m.reason);}
-  if(t.status==='rejected'){problems.push(t.reason.message);console.error(t.reason);}
-
-  if(m.status==='rejected'&&t.status==='rejected'){showError(problems);return;}
-
-  const mig    = m.status==='fulfilled'?extractMigration(m.value):{cols:[],data:[]};
-  const trends = t.status==='fulfilled'?extractTrends(t.value):{};
-  render(mig,trends);
-  if(problems.length)showWarn(problems);
+  try{
+    if(MIGRATION_CSV.startsWith("PASTE")){
+      renderDemo(); return;
+    }
+    const opt={redirect:'follow',cache:'no-store'};
+    const [mRes,tRes]=await Promise.all([fetch(MIGRATION_CSV,opt),fetch(TRENDS_CSV,opt)]);
+    if(!mRes.ok)throw new Error("Migration CSV HTTP "+mRes.status);
+    if(!tRes.ok)throw new Error("Trends CSV HTTP "+tRes.status);
+    const mig=extractMigration(parseCSV(await mRes.text()));
+    const trends=extractTrends(parseCSV(await tRes.text()));
+    render(mig,trends);
+  }catch(e){
+    document.getElementById('cards').innerHTML=
+      '<div class="err">Couldn\'t load the sheet.<br>Error: '+(e&&e.message?e.message:e)+
+      '<br><br>If this says "Failed to fetch," the published CSV is either still propagating (wait a few minutes) or blocked by the embedding. Open the GitHub Pages URL directly to compare.</div>';
+    document.getElementById('stamp').textContent="Data unavailable";
+    console.error(e);
+  }
 }
 
 function buildCards(trends,latestWk){
@@ -248,10 +204,7 @@ function buildCards(trends,latestWk){
     ["Article views this month","Article views / mo","migrated-content usage"],
     ["Total articles (new HC)","Total articles","live in new help center"],
     ["Fully migrated from legacy","Fully migrated","legacy fully absorbed"],
-    ["Fin deflection rate (legacy)","Legacy deflection","managed decline"],
-    ["Release notes — total this mo","Release notes / mo",""],
-    ["Pendo engagement rate","Pendo engagement",""],
-    ["Cross-functional docs this mo","Cross-fn docs / mo",""]
+    ["Fin deflection rate (legacy)","Legacy deflection","managed decline"]
   ];
   const cards=wanted.filter(([k])=>trends[k]!=null).map(([k,label,note])=>{
     let v=trends[k];
@@ -308,37 +261,29 @@ function drawCharts(labels,d){
             y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
   });
 
-  // shared options for the single-series line charts
-  const lineOpts={
-    responsive:true,maintainAspectRatio:false,
-    plugins:{legend:{display:false}},
-    scales:{x:{grid:{display:false},ticks:{color:muted}},
-            y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
-  };
-  const lineSet=(label,data,color,fill)=>({
-    label,data,borderColor:color,backgroundColor:fill||'transparent',fill:!!fill,
-    tension:.3,borderWidth:3,pointRadius:4,pointBackgroundColor:color
-  });
-
-  // Article views per month — filled lime area
+  // HEADLINE — Article views per month, filled lime area
   charts.push(new Chart(document.getElementById('viewsChart'),{
     type:'line',
-    data:{labels,datasets:[lineSet('Article views / mo',d.articleViews,lime,limeFill)]},
-    options:lineOpts
+    data:{labels,datasets:[
+      {label:'Article views / mo',data:d.articleViews,
+       borderColor:lime,backgroundColor:limeFill,fill:true,
+       tension:.3,borderWidth:3,pointRadius:4,pointBackgroundColor:lime}
+    ]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{x:{grid:{display:false},ticks:{color:muted}},
+              y:{grid:{color:grid},ticks:{color:muted},beginAtZero:true}}
+    }
   }));
 
-  // New help center size — total articles live
-  charts.push(new Chart(document.getElementById('sizeChart'),{
-    type:'line',
-    data:{labels,datasets:[lineSet('Total articles (new HC)',d.totalArticles,navy)]},
-    options:lineOpts
-  }));
-
-  // Legacy migrated — legacy articles fully absorbed
+  // Total live articles vs. fully migrated from legacy
   charts.push(new Chart(document.getElementById('migChart'),{
-    type:'line',
-    data:{labels,datasets:[lineSet('Fully migrated from legacy',d.migrated,lime)]},
-    options:lineOpts
+    type:'bar',
+    data:{labels,datasets:[
+      {label:'Total articles (new HC)',data:d.totalArticles,backgroundColor:navy,borderWidth:0},
+      {label:'Fully migrated from legacy',data:d.migrated,backgroundColor:lime,borderWidth:0}
+    ]},options:baseOpts()
   }));
 
   // Coverage at launch
@@ -359,10 +304,7 @@ function renderDemo(){
     "Total articles (new HC)":"31",
     "Fully migrated from legacy":"7",
     "Migration — coverage at launch":"100%",
-    "Fin deflection rate (legacy)":"60.1%",
-    "Release notes — total this mo":"8",
-    "Pendo engagement rate":"39.1%",
-    "Cross-functional docs this mo":"5"
+    "Fin deflection rate (legacy)":"60.1%"
   },'2026-08');
   document.getElementById('stamp').innerHTML='<b>Demo data</b> — paste your published-CSV URLs to go live';
   document.getElementById('footNote').textContent="Showing sample data. Publish the Migration and Trends tabs to web as CSV, then paste the URLs into the config block.";
